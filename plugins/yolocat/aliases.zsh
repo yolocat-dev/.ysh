@@ -200,9 +200,9 @@ plugin() {
 		fi
 
 		if [[ -n "$BODY" ]]; then
-			echo "run: git commit -m \"$COMMIT\" -m \"$BODY\""
+			git commit -m "$COMMIT" -m "$BODY"
 		else
-			echo "run: git commit -m \"$COMMIT\""
+			git commit -m "$COMMIT"
 		fi
 
 		gum confirm "Push changes?" --affirmative="Push" --negative="Cancel"
@@ -212,7 +212,7 @@ plugin() {
 			return $DO_PUSH
 		fi
 
-		echo "run: git push"
+		git push
 	}
 
 	function e() {

@@ -1,5 +1,7 @@
 PLUGIN_RUN_LOGIN=1
 
 plugin_post() {
-	[ $YSH_RUN = "login" ] && . /opt/homebrew/opt/asdf/libexec/asdf.sh
+	export PATH="$HOME/bin:$PATH"
+	export ASDF_DATA_DIR="/Users/$(whoami)/.asdf"
+	export PATH="$ASDF_DATA_DIR/shims:$PATH"
 }

@@ -13,6 +13,8 @@ plugin() {
 	alias t="TEMP_OPT=\$(echo \"\$(tmux ls)\\nnew session\" | gum choose | sed -e \"s/\\:.*//\"); [[ \"\$TEMP_OPT\" = \"new session\" ]] && tmux new-session -s \$(gum input --placeholder \"enter session name\") || tmux switch-client -t \$TEMP_OPT || tmux a -t \$TEMP_OPT"
 	alias loc="git ls-files | xargs wc -l"
 	alias dc="docker compose"
+	alias oc="opencode"
+	alias skills="npx skills@latest"
 	
 	function ai() {
 		gh copilot suggest --shell-out /tmp/ai.sh "$@"
@@ -134,62 +136,94 @@ plugin() {
 	}
 
 	function m() {
-		local TYPE
-		local TYPE_STATUS
+		git status
 
-		TYPE=$(gum filter "feat" "fix" "build" "chore" "ci" "docs" "style" "refactor" "perf" "test" --placeholder "type")
-		TYPE_STATUS=$?
+		gum confirm "Commit these files?" --affirmative="Yes" --negative="No" --default="true"
+		local COMMIT_FILES=$?
 
-		if [[ "$TYPE_STATUS" -ne 0 ]]; then
-			return $TYPE_STATUS
+		if [[ "$COMMIT_FILES" -ne 0 ]]; then
+			return 0
 		fi
 
-		local SCOPE
-		local SCOPE_STATUS
+		gum confirm "Use AI (github-copilot/gpt-5-mini) to write a commit message?" --affirmative="Yes" --negative="No" --default="false"
+		local AI_COMMIT_MESSAGE=$?
 
-		SCOPE=$(gum input --placeholder "scope")
-		SCOPE_STATUS=$?
+		if [[ "$AI_COMMIT_MESSAGE" -eq 0 ]]; then
+			gum confirm "Add additional context?" --affirmative="Yes" --negative="No" --default="false"
+			local ADD_CONTEXT=$?
 
-		if [[ "$SCOPE_STATUS" -ne 0 ]]; then
-			return $SCOPE_STATUS
-		fi
-
-		local MESSAGE
-		local MESSAGE_STATUS
-
-		MESSAGE=$(gum input --placeholder "message")
-		MESSAGE_STATUS=$?
-
-		if [[ "$MESSAGE_STATUS" -ne 0 ]]; then
-			return $MESSAGE_STATUS
-		fi
-
-		gum confirm "Add body?" --affirmative="Add" --negative="Skip" --default="false"
-		local ADD_BODY=$?
-
-		if [[ "$ADD_BODY" -eq 0 ]]; then
-			local BODY=$(gum write --placeholder "body")
-		fi
-
-		gum confirm "Breaking Changes?" --affirmative="Breaking!" --negative="Nope" --default="false"
-		local BREAKING=$?
-
-		if [[ "$BREAKING" -ne 0 ]]; then
-			local COMMIT="${TYPE}${SCOPE:+(${SCOPE})}: $MESSAGE"
-		else
-			local COMMIT="${TYPE}${SCOPE:+(${SCOPE})}!: $MESSAGE"
-
-			local BREAKING_CHANGES
-			local BREAKING_CHANGES_STATUS
-
-			BREAKING_CHANGES=$(gum input --placeholder "breaking changes")
-			BREAKING_CHANGES_STATUS=$?
-
-			if [[ "$BREAKING_CHANGES_STATUS" -ne 0 ]]; then
-				return $BREAKING_CHANGES_STATUS
+			if [[ "$ADD_CONTEXT" -eq 0 ]]; then	
+				local CONTEXT_MESSAGE=$(gum write --placeholder "context")
+				local CONTEXT=$(echo -e "<context>\n$CONTEXT_MESSAGE\n</context>")
+			else
+				local CONTEXT=""
 			fi
 
-			local BODY="${BODY:+${BODY}\n\n}BREAKING CHANGES: $BREAKING_CHANGES"
+			local GUIDE=$(cat ~/.ysh/plugins/yolocat/AI-commit.md)
+			local DIFF=$(git diff --cached)
+			local PROMPT=$(echo -e "$GUIDE\n$CONTEXT\n<diff>\n$DIFF\n</diff>")
+
+			local MESSAGE=$(copilot --prompt "$PROMPT" --model "gpt-5-mini" --allow-tool="" --allow-url="" --silent --disable-builtin-mcps --disallow-temp-dir)
+
+			local COMMIT=$(gum write --value "$MESSAGE" --width 100 --height 5 --char-limit=0)
+		else
+			local TYPE
+			local TYPE_STATUS
+
+			TYPE=$(gum filter "feat" "fix" "build" "chore" "ci" "docs" "style" "refactor" "perf" "test" --placeholder "type")
+			TYPE_STATUS=$?
+
+			if [[ "$TYPE_STATUS" -ne 0 ]]; then
+				return $TYPE_STATUS
+			fi
+
+			local SCOPE
+			local SCOPE_STATUS
+
+			SCOPE=$(gum input --placeholder "scope")
+			SCOPE_STATUS=$?
+
+			if [[ "$SCOPE_STATUS" -ne 0 ]]; then
+				return $SCOPE_STATUS
+			fi
+
+			local MESSAGE
+			local MESSAGE_STATUS
+
+			MESSAGE=$(gum input --placeholder "message")
+			MESSAGE_STATUS=$?
+
+			if [[ "$MESSAGE_STATUS" -ne 0 ]]; then
+				return $MESSAGE_STATUS
+			fi
+
+			gum confirm "Add body?" --affirmative="Add" --negative="Skip" --default="false"
+			local ADD_BODY=$?
+
+			if [[ "$ADD_BODY" -eq 0 ]]; then
+				local BODY=$(gum write --placeholder "body")
+			fi
+
+			gum confirm "Breaking Changes?" --affirmative="Breaking!" --negative="Nope" --default="false"
+			local BREAKING=$?
+
+			if [[ "$BREAKING" -ne 0 ]]; then
+				local COMMIT="${TYPE}${SCOPE:+(${SCOPE})}: $MESSAGE"
+			else
+				local COMMIT="${TYPE}${SCOPE:+(${SCOPE})}!: $MESSAGE"
+
+				local BREAKING_CHANGES
+				local BREAKING_CHANGES_STATUS
+
+				BREAKING_CHANGES=$(gum input --placeholder "breaking changes")
+				BREAKING_CHANGES_STATUS=$?
+
+				if [[ "$BREAKING_CHANGES_STATUS" -ne 0 ]]; then
+					return $BREAKING_CHANGES_STATUS
+				fi
+
+				local BODY="${BODY:+${BODY}\n\n}BREAKING CHANGES: $BREAKING_CHANGES"
+			fi
 		fi
 
 		gum confirm "$COMMIT" --affirmative="Commit" --negative="Cancel"
@@ -237,5 +271,44 @@ plugin() {
 			  's/$ENV{_YOLOCAT_SEARCH}/$ENV{_YOLOCAT_REPLACEMENT}/gm'
 
 		unset _YOLOCAT_SEARCH _YOLOCAT_REPLACEMENT
+	}
+
+	function ip() {
+		local IP=$(ipconfig getifaddr en0)
+
+		if [[ "$1" == "--pure" ]]; then
+			echo "$IP"
+			return 0
+		elif [[ "$1" == "" ]]; then
+			ping -o -c 1 -t 1 $IP 1&>/dev/null 2&>/dev/null && echo "Local IP is locally reachable: $IP" || echo "Local IP is NOT reachable: $IP"
+			echo "(use ip --help for more commands)"
+			return 0
+		elif [[ "$1" == "--help" ]]; then
+		else
+			echo "Unknown argument \`$1\`\n"
+		fi
+
+		echo "local IP helper"
+		echo "  by yolocat"
+		echo ""
+		echo "Commands"
+		echo "  ip           Outputs and tests the local IPv4"
+		echo "  ip --pure    Outputs the local IPv4 only"
+		echo ""
+		echo "  ip --help    Shows this help page"
+	}
+
+	function fdgit() {
+		fd --hidden --type d '^\.git$' --prune |
+			while IFS= read -r gitdir; do
+				repo=${gitdir%/.git/}
+
+				if test -z "$(git -C "$repo" status --porcelain)"
+				then
+					printf '\033[37m%s\033[0m\n' "$repo"
+				else
+					printf '\033[31m%s\033[37m*\033[0m\n' "$repo"
+				fi
+			done
 	}
 }
